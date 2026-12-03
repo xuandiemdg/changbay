@@ -24,21 +24,22 @@ function loadImageElement(url: string): Promise<HTMLImageElement> {
 
 export async function prepareImageForScan(
   file: File,
-  mode: ScanMode
+  mode: ScanMode,
+  options?: { isScreenshot?: boolean }
 ): Promise<{ mimeType: string; base64: string }> {
   const isJpeg =
     file.type === "image/jpeg" ||
     file.type === "image/jpg" ||
     /\.jpe?g$/i.test(file.name);
 
-  // Skip compression in fast mode when JPEG is already small
-  if (mode === "fast" && isJpeg && file.size > 0 && file.size <= 320 * 1024) {
+  // Skip compression in fast mode when JPEG is already compact
+  if (!options?.isScreenshot && mode === "fast" && isJpeg && file.size > 0 && file.size <= 450 * 1024) {
     const base64 = await readBlobAsBase64(file);
     return { mimeType: "image/jpeg", base64 };
   }
 
-  const maxDimension = mode === "detailed" ? 1600 : 960;
-  const quality = mode === "detailed" ? 0.92 : 0.82;
+  let maxDimension = mode === "detailed" ? 1400 : 960;
+  let quality = mode === "detailed" ? 0.86 : 0.76;
 
   const objectUrl = URL.createObjectURL(file);
   try {
@@ -66,8 +67,15 @@ export async function prepareImageForScan(
     }
 
     const largestSide = Math.max(width, height);
+    const smallestSide = Math.max(1, Math.min(width, height));
+    if (options?.isScreenshot) {
+      // Keep booking screenshots fast to upload while preserving readable PNR & passenger text
+      maxDimension = largestSide / smallestSide > 2 ? 1500 : 1200;
+      quality = 0.78;
+    }
+
     // If JPEG is already within target dimension & reasonable size, skip re-encoding
-    if (isJpeg && largestSide <= maxDimension && file.size <= 650 * 1024) {
+    if (isJpeg && largestSide <= maxDimension && file.size <= 550 * 1024) {
       if ("close" in drawable && typeof drawable.close === "function") {
         drawable.close();
       }
@@ -109,6 +117,13 @@ export async function prepareImageForScan(
 
     const base64 = await readBlobAsBase64(blob);
     return { mimeType: "image/jpeg", base64 };
+  } catch (err) {
+    // Fallback to raw image bytes if browser canvas decoding fails for a valid image file
+    if (file.size > 0 && file.size <= 8 * 1024 * 1024) {
+      const base64 = await readBlobAsBase64(file);
+      return { mimeType: file.type || "image/png", base64 };
+    }
+    throw err;
   } finally {
     URL.revokeObjectURL(objectUrl);
   }

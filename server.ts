@@ -1,8 +1,11 @@
+import dns from "node:dns";
 import dotenv from "dotenv";
 import express from "express";
 import path from "path";
 import { fileURLToPath } from "url";
 import { GoogleGenAI, ThinkingLevel, Type } from "@google/genai";
+
+dns.setDefaultResultOrder("ipv4first");
 
 dotenv.config();
 
@@ -11,8 +14,17 @@ const __dirname = path.dirname(__filename);
 
 const PORT = Number(process.env.PORT) || 3000;
 
+function getCleanGeminiApiKey(): string {
+  return (process.env.GEMINI_API_KEY ?? "")
+    .trim()
+    .replace(/^['"]|['"]$/g, "")
+    .trim();
+}
+
+const GEMINI_API_KEY = getCleanGeminiApiKey();
+
 const ai = new GoogleGenAI({
-  apiKey: process.env.GEMINI_API_KEY,
+  apiKey: GEMINI_API_KEY,
   httpOptions: {
     headers: {
       "User-Agent": "aistudio-build",
@@ -61,6 +73,32 @@ function isDailyQuotaError(err: unknown): boolean {
   );
 }
 
+function formatGeminiErrorMessage(err: unknown, fallback: string): string {
+  const raw = err instanceof Error ? err.message : fallback;
+  if (raw.includes("API_KEY_INVALID") || raw.includes("API key not valid")) {
+    return "GEMINI_API_KEY không hợp lệ hoặc đã bị thu hồi/chặn. Vui lòng tạo API key mới ở dự án mới trong Google AI Studio và cập nhật lại biến môi trường.";
+  }
+  if (raw.includes("PERMISSION_DENIED")) {
+    return "API key không có quyền gọi Gemini API (Generative Language API chưa bật hoặc bị giới hạn).";
+  }
+  if (raw.includes("User location is not supported") || raw.includes("FAILED_PRECONDITION")) {
+    return "Vị trí IP máy chủ đang gọi Gemini API không được Google hỗ trợ (User location is not supported). Hãy thử đổi Region máy chủ sang US East (Ohio/Virginia) hoặc kiểm tra IPv4/proxy.";
+  }
+  if (raw.includes("503") || raw.includes("high demand") || raw.includes("UNAVAILABLE")) {
+    return "Máy chủ AI đang quá tải tạm thời. Vui lòng đợi vài giây rồi bấm quét lại.";
+  }
+  if (raw.includes("Timeout after")) {
+    return "Quá thời gian xử lý ảnh. Vui lòng thử lại hoặc dùng ảnh rõ/gọn hơn.";
+  }
+  try {
+    const parsed = JSON.parse(raw) as { error?: { message?: string } };
+    if (parsed?.error?.message) return parsed.error.message;
+  } catch {
+    // keep raw message
+  }
+  return raw;
+}
+
 async function withTimeout<T>(promise: Promise<T>, timeoutMs: number, label: string): Promise<T> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
@@ -83,24 +121,31 @@ function delay(ms: number): Promise<void> {
 
 async function callGeminiWithFallback(
   buildParams: (model: string) => Parameters<typeof ai.models.generateContent>[0],
-  timeoutMs: number
+  timeoutMs: number,
+  preferFastModel = false
 ) {
-  if (!process.env.GEMINI_API_KEY) {
+  if (!GEMINI_API_KEY) {
     const err = new Error("Chưa cấu hình GEMINI_API_KEY trên máy chủ.");
     (err as { status?: number }).status = 500;
     throw err;
   }
 
-  let availableModels = MODEL_CHAIN.filter((m) => !isModelExhausted(m));
+  const orderedChain: readonly string[] = preferFastModel
+    ? ["gemini-3.1-flash-lite", "gemini-4-hydrogen"]
+    : MODEL_CHAIN;
+
+  let availableModels = orderedChain.filter((m) => !isModelExhausted(m));
   if (availableModels.length === 0) {
     // Reset cooldown if all models were skipped so user can retry manually
     exhaustedModels.clear();
-    availableModels = [...MODEL_CHAIN];
+    availableModels = [...orderedChain];
   }
 
   let lastError: unknown;
 
-  for (const model of availableModels) {
+  for (let mIdx = 0; mIdx < availableModels.length; mIdx++) {
+    const model = availableModels[mIdx];
+    const hasFallbackModel = mIdx < availableModels.length - 1;
     const maxAttempts = 2;
     for (let attempt = 1; attempt <= maxAttempts; attempt++) {
       try {
@@ -132,16 +177,23 @@ async function callGeminiWithFallback(
           break;
         }
 
-        const isTransient =
-          status === 503 ||
-          status === 500 ||
-          status === 502 ||
-          status === 504 ||
-          msg.includes("Timeout");
+        if (msg.includes("Timeout")) {
+          // Do not burn another full timeout on the same stalled model; fail over immediately
+          if (hasFallbackModel) break;
+          throw err;
+        }
 
-        if (isTransient && attempt < maxAttempts) {
-          await delay(500 * attempt);
-          continue;
+        const isTransient =
+          status === 503 || status === 500 || status === 502 || status === 504;
+
+        if (isTransient) {
+          if (hasFallbackModel) {
+            break;
+          }
+          if (attempt < maxAttempts) {
+            await delay(700 * attempt);
+            continue;
+          }
         }
         break;
       }
@@ -171,6 +223,21 @@ function normalizeGender(raw: unknown): "NAM" | "NU" | "" {
   return "";
 }
 
+const MONTHS_EN_MAP: Record<string, string> = {
+  JAN: "01",
+  FEB: "02",
+  MAR: "03",
+  APR: "04",
+  MAY: "05",
+  JUN: "06",
+  JUL: "07",
+  AUG: "08",
+  SEP: "09",
+  OCT: "10",
+  NOV: "11",
+  DEC: "12",
+};
+
 function normalizeDate(raw: unknown): string {
   if (typeof raw !== "string") return "";
   const cleaned = raw.trim();
@@ -186,6 +253,19 @@ function normalizeDate(raw: unknown): string {
     const d = m2[3].padStart(2, "0");
     const mo = m2[2].padStart(2, "0");
     return `${d}/${mo}/${m2[1]}`;
+  }
+  const gds = cleaned
+    .toUpperCase()
+    .match(/^(\d{1,2})\s*(JAN|FEB|MAR|APR|MAY|JUN|JUL|AUG|SEP|OCT|NOV|DEC)\s*(\d{2,4})?$/);
+  if (gds) {
+    const d = gds[1].padStart(2, "0");
+    const mo = MONTHS_EN_MAP[gds[2]] ?? "01";
+    const year = gds[3]
+      ? gds[3].length === 2
+        ? `20${gds[3]}`
+        : gds[3]
+      : String(new Date().getFullYear());
+    return `${d}/${mo}/${year}`;
   }
   return cleaned;
 }
@@ -361,7 +441,19 @@ async function startServer() {
   app.use(express.json({ limit: "25mb" }));
 
   app.get("/api/health", (_req, res) => {
-    res.json({ ok: true });
+    const key = getCleanGeminiApiKey();
+    res.json({
+      ok: true,
+      hasGeminiKey: Boolean(key),
+      keyLength: key.length,
+      keyFormat: key.startsWith("AQ.")
+        ? "AQ"
+        : key.startsWith("AIza")
+          ? "AIza"
+          : key
+            ? "other"
+            : "missing",
+    });
   });
 
   app.post("/api/ocr/batch", async (req, res) => {
@@ -401,27 +493,26 @@ async function startServer() {
         });
       }
 
-      const timeoutMs = mode === "detailed" ? 40000 : 30000;
-      const response = await callGeminiWithFallback((model) => {
-        const isHydrogen = model === "gemini-4-hydrogen";
-        return {
-          model,
-          contents: { parts },
-          config: {
-            systemInstruction: OCR_SYSTEM_INSTRUCTION,
-            responseMimeType: "application/json",
-            responseSchema: OCR_RESPONSE_SCHEMA,
-            ...(isHydrogen
-              ? {
-                  thinkingConfig: {
-                    thinkingLevel:
-                      mode === "detailed" ? ThinkingLevel.MEDIUM : ThinkingLevel.LOW,
-                  },
-                }
-              : {}),
-          },
-        };
-      }, timeoutMs);
+      const timeoutMs = mode === "detailed" ? 28000 : 22000;
+      const response = await callGeminiWithFallback(
+        (model) => {
+          const isLite = model === "gemini-3.1-flash-lite";
+          return {
+            model,
+            contents: { parts },
+            config: {
+              systemInstruction: OCR_SYSTEM_INSTRUCTION,
+              responseMimeType: "application/json",
+              responseSchema: OCR_RESPONSE_SCHEMA,
+              thinkingConfig: {
+                thinkingLevel: isLite ? ThinkingLevel.MINIMAL : ThinkingLevel.LOW,
+              },
+            },
+          };
+        },
+        timeoutMs,
+        mode === "fast"
+      );
 
       const rawText = (response.text ?? "[]").trim();
       let parsed: Array<Record<string, unknown>> = [];
@@ -487,8 +578,7 @@ async function startServer() {
       res.json({ results });
     } catch (err) {
       const status = getErrorStatus(err) ?? 500;
-      const message =
-        err instanceof Error ? err.message : "Lỗi máy chủ khi quét ảnh giấy tờ.";
+      const message = formatGeminiErrorMessage(err, "Lỗi máy chủ khi quét ảnh giấy tờ.");
       res.status(status).json({ error: message });
     }
   });
@@ -556,8 +646,7 @@ QUY TẮC:
       res.json({ passengers });
     } catch (err) {
       const status = getErrorStatus(err) ?? 500;
-      const message =
-        err instanceof Error ? err.message : "Lỗi máy chủ khi tách đoạn chat.";
+      const message = formatGeminiErrorMessage(err, "Lỗi máy chủ khi tách đoạn chat.");
       res.status(status).json({ error: message });
     }
   });
@@ -589,13 +678,15 @@ QUY TẮC:
           : "Hãy đọc ảnh chụp màn hình xác nhận đặt chỗ / vé máy bay này và trích xuất đầy đủ thông tin mặt vé.",
       });
 
-      const response = await callGeminiWithFallback((model) => {
-        const isHydrogen = model === "gemini-4-hydrogen";
-        return {
-          model,
-          contents: { parts },
-          config: {
-            systemInstruction: `Bạn là chuyên gia nghiệp vụ đại lý vé máy bay Việt Nam (GDS Amadeus, Sabre, Vietjet, Vietnam Airlines, Bamboo, Vietravel, Sun PhuQuoc, Pacific Airlines).
+      const timeoutMs = imageBase64 ? 22000 : 18000;
+      const response = await callGeminiWithFallback(
+        (model) => {
+          const isLite = model === "gemini-3.1-flash-lite";
+          return {
+            model,
+            contents: { parts },
+            config: {
+              systemInstruction: `Bạn là chuyên gia nghiệp vụ đại lý vé máy bay Việt Nam (GDS Amadeus, Sabre, Vietjet, Vietnam Airlines, Bamboo, Vietravel, Sun PhuQuoc, Pacific Airlines).
 Nhiệm vụ: Trích xuất thông tin đặt chỗ từ văn bản xác nhận, tin nhắn Zalo, code GDS hoặc ảnh chụp màn hình booking để điền vào mặt vé.
 
 QUY TẮC:
@@ -607,34 +698,49 @@ QUY TẮC:
    - Vietravel Airlines / VU -> "VU"
    - Pacific Airlines / BL -> "BL"
    - Hãng khác -> "OTHER" và điền customAirlineName.
-2. pnr: Mã đặt chỗ viết hoa (ví dụ ABC123).
+2. pnr: Mã đặt chỗ viết hoa (ví dụ ABC123, 6 ký tự chữ+số). Nếu có nhiều mã, ưu tiên mã đặt chỗ hãng (Airline PNR / Mã đặt chỗ).
 3. status: Chuẩn hóa tiếng Việt gọn đẹp ("Đã xuất vé", "Đã xác nhận", "Chờ thanh toán"...). Mặc định "Đã xác nhận" nếu là booking hợp lệ.
 4. passengers:
-   - fullName: Họ tên viết hoa không dấu (bỏ tiền tố MR/MS/MRS nếu là danh xưng, giữ tên đầy đủ tự nhiên như NGUYEN VAN AN).
+   - fullName: Họ tên viết hoa không dấu (chuyển NGUYEN/VAN AN MR -> NGUYEN VAN AN, bỏ danh xưng MR/MS/MRS/MISS/MSTR).
    - type: "ADT" (người lớn), "CHD" (trẻ em), hoặc "INF" (em bé).
    - baggageOut / baggageReturn: Trích xuất số kg hành lý ký gửi nếu có (ví dụ "20kg", "23kg", "0kg"). Nếu không ghi rõ hành lý ký gửi, với VN để "23kg", SPA/QH để "20kg", VJ/VU/BL để "0kg".
 5. segments:
    - flightNumber: Viết liền viết hoa (ví dụ VJ134, VN256).
-   - date: DD/MM/YYYY (nếu thiếu năm thì suy ra năm gần nhất hợp lý theo bối cảnh 2026).
+   - date: DD/MM/YYYY (nếu thiếu năm thì suy ra năm gần nhất hợp lý theo bối cảnh hiện tại).
    - depTime / arrTime: Định dạng 24h HH:MM (ví dụ 08:30).
-   - fromCode / toCode: Mã IATA 3 ký tự viết hoa (HAN, SGN, DAD, PQC, CXR...).
+   - fromCode / toCode: Mã IATA 3 ký tự viết hoa (HAN, SGN, DAD, PQC, CXR...). Nếu ảnh ghi tên thành phố/sân bay, quy đổi chính xác sang mã IATA 3 ký tự.
 6. totalPrice: Giá vé nếu có trong nội dung/ảnh, định dạng gọn (ví dụ "2.450.000 đ"). Nếu không có để "".`,
-            responseMimeType: "application/json",
-            responseSchema: TICKET_PARSE_SCHEMA,
-            ...(isHydrogen
-              ? { thinkingConfig: { thinkingLevel: ThinkingLevel.LOW } }
-              : {}),
-          },
-        };
-      }, 30000);
+              responseMimeType: "application/json",
+              responseSchema: TICKET_PARSE_SCHEMA,
+              thinkingConfig: {
+                thinkingLevel: isLite ? ThinkingLevel.MINIMAL : ThinkingLevel.LOW,
+              },
+            },
+          };
+        },
+        timeoutMs,
+        true
+      );
 
-      const rawText = (response.text ?? "{}").trim();
-      let parsed: Record<string, unknown> = {};
+      const rawText = (response.text ?? "").trim();
+      let parsed: Record<string, unknown> | null = null;
       try {
         parsed = JSON.parse(rawText);
       } catch {
         const match = rawText.match(/\{[\s\S]*\}/);
-        if (match) parsed = JSON.parse(match[0]);
+        if (match) {
+          try {
+            parsed = JSON.parse(match[0]);
+          } catch {
+            parsed = null;
+          }
+        }
+      }
+
+      if (!parsed || typeof parsed !== "object") {
+        return res.status(422).json({
+          error: "Không phân tích được dữ liệu từ ảnh chụp đặt chỗ này. Vui lòng thử ảnh rõ nét hơn.",
+        });
       }
 
       const allowedAirlines = new Set(["VJ", "VN", "SPA", "QH", "VU", "BL", "OTHER"]);
@@ -642,28 +748,39 @@ QUY TẮC:
       const airlineCode = allowedAirlines.has(rawCode) ? rawCode : "OTHER";
 
       const passengers = Array.isArray(parsed.passengers)
-        ? parsed.passengers.map((p: Record<string, unknown>) => {
-            const t = stripVietnameseUpper(p.type);
-            const type = t === "CHD" || t === "INF" ? t : "ADT";
-            return {
-              fullName: stripVietnameseUpper(p.fullName),
-              type,
-              baggageOut: typeof p.baggageOut === "string" ? p.baggageOut.trim() : "",
-              baggageReturn: typeof p.baggageReturn === "string" ? p.baggageReturn.trim() : "",
-            };
-          })
+        ? parsed.passengers
+            .map((p: Record<string, unknown>) => {
+              const t = stripVietnameseUpper(p.type);
+              const type = t === "CHD" || t === "INF" ? t : "ADT";
+              return {
+                fullName: stripVietnameseUpper(p.fullName),
+                type,
+                baggageOut: typeof p.baggageOut === "string" ? p.baggageOut.trim() : "",
+                baggageReturn: typeof p.baggageReturn === "string" ? p.baggageReturn.trim() : "",
+              };
+            })
+            .filter((p) => Boolean(p.fullName))
         : [];
 
       const segments = Array.isArray(parsed.segments)
-        ? parsed.segments.map((s: Record<string, unknown>) => ({
-            flightNumber: stripVietnameseUpper(s.flightNumber).replace(/\s+/g, ""),
-            date: normalizeDate(s.date),
-            depTime: typeof s.depTime === "string" ? s.depTime.trim() : "",
-            arrTime: typeof s.arrTime === "string" ? s.arrTime.trim() : "",
-            fromCode: stripVietnameseUpper(s.fromCode).slice(0, 3),
-            toCode: stripVietnameseUpper(s.toCode).slice(0, 3),
-          }))
+        ? parsed.segments
+            .map((s: Record<string, unknown>) => ({
+              flightNumber: stripVietnameseUpper(s.flightNumber).replace(/\s+/g, ""),
+              date: normalizeDate(s.date),
+              depTime: typeof s.depTime === "string" ? s.depTime.trim() : "",
+              arrTime: typeof s.arrTime === "string" ? s.arrTime.trim() : "",
+              fromCode: stripVietnameseUpper(s.fromCode).replace(/[^A-Z]/g, "").slice(0, 3),
+              toCode: stripVietnameseUpper(s.toCode).replace(/[^A-Z]/g, "").slice(0, 3),
+            }))
+            .filter((s) => Boolean(s.flightNumber || s.fromCode || s.toCode))
         : [];
+
+      const pnr = stripVietnameseUpper(parsed.pnr).replace(/\s+/g, "");
+      if (!pnr && passengers.length === 0 && segments.length === 0) {
+        return res.status(422).json({
+          error: "Không tìm thấy mã đặt chỗ, hành khách hoặc chặng bay trong ảnh này. Hãy chọn ảnh chụp có đầy đủ PNR và hành trình.",
+        });
+      }
 
       res.json({
         ticket: {
@@ -672,7 +789,7 @@ QUY TẮC:
             typeof parsed.customAirlineName === "string"
               ? parsed.customAirlineName.trim()
               : "",
-          pnr: stripVietnameseUpper(parsed.pnr).replace(/\s+/g, ""),
+          pnr,
           status:
             typeof parsed.status === "string" && parsed.status.trim()
               ? parsed.status.trim()
@@ -685,8 +802,7 @@ QUY TẮC:
       });
     } catch (err) {
       const status = getErrorStatus(err) ?? 500;
-      const message =
-        err instanceof Error ? err.message : "Lỗi máy chủ khi phân tích thông tin vé.";
+      const message = formatGeminiErrorMessage(err, "Lỗi máy chủ khi phân tích thông tin vé.");
       res.status(status).json({ error: message });
     }
   });

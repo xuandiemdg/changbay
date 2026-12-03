@@ -68,7 +68,9 @@ export function TicketGeneratorWorkspace() {
 
   const [aiLoading, setAiLoading] = useState(false);
   const [aiError, setAiError] = useState<string | null>(null);
+  const [aiSuccess, setAiSuccess] = useState<string | null>(null);
   const [screenshotPreview, setScreenshotPreview] = useState<string | null>(null);
+  const [isDraggingShot, setIsDraggingShot] = useState(false);
 
   const [exportingPng, setExportingPng] = useState(false);
   const [copyStatus, setCopyStatus] = useState<"idle" | "copied" | "fallback">("idle");
@@ -133,6 +135,7 @@ export function TicketGeneratorWorkspace() {
     const text = (textOverride ?? quickInput).trim();
     if (!text) return;
     setAiError(null);
+    setAiSuccess(null);
     const parsed = parseBookingTextClient(text);
     setTicket(parsed);
   };
@@ -141,6 +144,7 @@ export function TicketGeneratorWorkspace() {
     const found = TICKET_SAMPLES.find((s) => s.id === sampleId);
     if (!found) return;
     setAiError(null);
+    setAiSuccess(null);
     setQuickInput(found.rawText);
     setTicket({
       ...found.data,
@@ -154,11 +158,14 @@ export function TicketGeneratorWorkspace() {
     async (opts: { text?: string; imageFile?: File }) => {
       setAiLoading(true);
       setAiError(null);
+      setAiSuccess(null);
       try {
         let imageBase64 = "";
         let mimeType = "image/jpeg";
         if (opts.imageFile) {
-          const prepared = await prepareImageForScan(opts.imageFile, "detailed");
+          const prepared = await prepareImageForScan(opts.imageFile, "detailed", {
+            isScreenshot: true,
+          });
           imageBase64 = prepared.base64;
           mimeType = prepared.mimeType;
         }
@@ -167,15 +174,30 @@ export function TicketGeneratorWorkspace() {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
-            text: opts.text ?? "",
+            text: opts.imageFile ? "" : (opts.text ?? ""),
             imageBase64,
             mimeType,
           }),
         });
 
-        const data = await res.json();
+        const rawBody = await res.text();
+        let data: Record<string, unknown> = {};
+        try {
+          data = rawBody ? (JSON.parse(rawBody) as Record<string, unknown>) : {};
+        } catch {
+          throw new Error(
+            res.ok
+              ? "Phản hồi từ máy chủ không đúng định dạng."
+              : `Lỗi máy chủ (${res.status}). Vui lòng thử lại.`
+          );
+        }
+
         if (!res.ok) {
-          throw new Error(data?.error || `Lỗi máy chủ (${res.status})`);
+          throw new Error(
+            typeof data?.error === "string" && data.error
+              ? data.error
+              : `Lỗi máy chủ (${res.status})`
+          );
         }
 
         const parsed = data.ticket as {
@@ -207,7 +229,7 @@ export function TicketGeneratorWorkspace() {
           today.getMonth() + 1
         ).padStart(2, "0")}/${today.getFullYear()}`;
 
-        setTicket({
+        const nextTicket: TicketData = {
           airlineCode: parsed.airlineCode,
           customAirlineName: parsed.customAirlineName,
           pnr: parsed.pnr || "---",
@@ -238,12 +260,12 @@ export function TicketGeneratorWorkspace() {
             parsed.segments.length > 0
               ? parsed.segments.map((s, idx) => ({
                   id: `ai-seg-${Date.now()}-${idx}`,
-                  flightNumber: s.flightNumber,
-                  date: s.date,
-                  depTime: s.depTime,
-                  arrTime: s.arrTime,
-                  fromCode: s.fromCode,
-                  toCode: s.toCode,
+                  flightNumber: s.flightNumber || `${cfg.code}101`,
+                  date: s.date || fallbackDate,
+                  depTime: s.depTime || "08:30",
+                  arrTime: s.arrTime || "10:40",
+                  fromCode: s.fromCode || "HAN",
+                  toCode: s.toCode || "SGN",
                 }))
               : [
                   {
@@ -257,6 +279,46 @@ export function TicketGeneratorWorkspace() {
                   },
                 ],
           notes: [...cfg.defaultNotes],
+        };
+
+        setTicket(nextTicket);
+
+        if (opts.imageFile) {
+          const paxLines = nextTicket.passengers.map(
+            (p, idx) =>
+              `${idx + 1}. ${p.fullName} (${p.type}) - Đi ${p.baggageOut}${
+                nextTicket.segments.length >= 2 ? ` / Về ${p.baggageReturn}` : ""
+              }`
+          );
+          const segLines = nextTicket.segments.map(
+            (s) =>
+              `${s.flightNumber} ${s.date} ${s.fromCode}-${s.toCode} ${s.depTime}-${s.arrTime}`
+          );
+          setQuickInput(
+            [
+              `${cfg.name} - PNR: ${nextTicket.pnr} - ${nextTicket.status}`,
+              ...paxLines,
+              ...segLines,
+              nextTicket.totalPrice ? `Tổng tiền: ${nextTicket.totalPrice}` : "",
+            ]
+              .filter(Boolean)
+              .join("\n")
+          );
+        }
+
+        setAiSuccess(
+          `Đã tạo mặt vé ${
+            parsed.airlineCode === "OTHER"
+              ? parsed.customAirlineName || "Hãng khác"
+              : cfg.shortName
+          } · PNR: ${nextTicket.pnr}`
+        );
+
+        requestAnimationFrame(() => {
+          document.getElementById("ticket-print-area")?.scrollIntoView({
+            behavior: "smooth",
+            block: "nearest",
+          });
         });
       } catch (err) {
         setAiError(
@@ -269,34 +331,53 @@ export function TicketGeneratorWorkspace() {
     []
   );
 
+  const handleScreenshotFile = useCallback(
+    (file: File) => {
+      if (!file.type.startsWith("image/") && !/\.(jpe?g|png|webp|bmp|heic)$/i.test(file.name)) {
+        setAiError("Vui lòng chọn tệp hình ảnh (PNG, JPG, WebP...).");
+        return;
+      }
+      const url = URL.createObjectURL(file);
+      setScreenshotPreview((prev) => {
+        if (prev) URL.revokeObjectURL(prev);
+        return url;
+      });
+      void runAiTicketParse({ imageFile: file });
+    },
+    [runAiTicketParse]
+  );
+
   // Support Ctrl + V screenshot image on Quick Paste tab
   useEffect(() => {
     if (subTab !== "quick") return;
     const handlePaste = (e: ClipboardEvent) => {
       const items = e.clipboardData?.items;
-      if (!items) return;
-      for (let i = 0; i < items.length; i++) {
-        if (items[i].type.startsWith("image/")) {
-          const blob = items[i].getAsFile();
-          if (blob) {
-            e.preventDefault();
-            const file = new File([blob], `booking-shot-${Date.now()}.png`, {
-              type: items[i].type,
-            });
-            const url = URL.createObjectURL(file);
-            setScreenshotPreview((prev) => {
-              if (prev) URL.revokeObjectURL(prev);
-              return url;
-            });
-            void runAiTicketParse({ text: quickInput.trim(), imageFile: file });
-            break;
+      if (items) {
+        for (let i = 0; i < items.length; i++) {
+          if (items[i].type.startsWith("image/")) {
+            const blob = items[i].getAsFile();
+            if (blob) {
+              e.preventDefault();
+              const ext = items[i].type.split("/")[1] || "png";
+              const file = new File([blob], `booking-shot-${Date.now()}.${ext}`, {
+                type: items[i].type,
+              });
+              handleScreenshotFile(file);
+              return;
+            }
           }
         }
+      }
+
+      const files = e.clipboardData?.files;
+      if (files && files.length > 0 && files[0].type.startsWith("image/")) {
+        e.preventDefault();
+        handleScreenshotFile(files[0]);
       }
     };
     window.addEventListener("paste", handlePaste);
     return () => window.removeEventListener("paste", handlePaste);
-  }, [subTab, quickInput, runAiTicketParse]);
+  }, [subTab, handleScreenshotFile]);
 
   const handleDownloadPng = async () => {
     const node = document.getElementById("ticket-print-area");
@@ -576,21 +657,45 @@ export function TicketGeneratorWorkspace() {
                   </button>
                 </div>
 
-                <textarea
-                  value={quickInput}
-                  onChange={(e) => {
-                    const val = e.target.value;
-                    setQuickInput(val);
+                <div
+                  onDragOver={(e) => {
+                    e.preventDefault();
+                    setIsDraggingShot(true);
                   }}
-                  onPaste={(e) => {
-                    const text = e.clipboardData.getData("text");
-                    if (text && !e.clipboardData.files?.length) {
-                      setTimeout(() => handleInstantParse(text), 20);
-                    }
+                  onDragLeave={() => setIsDraggingShot(false)}
+                  onDrop={(e) => {
+                    e.preventDefault();
+                    setIsDraggingShot(false);
+                    const file = e.dataTransfer.files?.[0];
+                    if (file) handleScreenshotFile(file);
                   }}
-                  placeholder="Dán tin nhắn đặt chỗ hoặc nhấn Ctrl + V để dán ảnh chụp màn hình đặt chỗ từ Zalo / hãng..."
-                  className="mt-1.5 h-44 w-full resize-y rounded-lg border border-slate-200 bg-slate-50/60 p-3 font-mono text-xs leading-relaxed text-slate-900 placeholder:font-sans placeholder:text-slate-400 focus:border-sky-500 focus:bg-white focus:outline-none focus:ring-2 focus:ring-sky-500/20"
-                />
+                  className={`mt-1.5 rounded-lg transition-colors ${
+                    isDraggingShot ? "ring-2 ring-sky-500 bg-sky-50/40" : ""
+                  }`}
+                >
+                  <textarea
+                    value={quickInput}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      setQuickInput(val);
+                    }}
+                    onPaste={(e) => {
+                      const hasImageItem = Array.from(e.clipboardData.items ?? []).some((item) =>
+                        item.type.startsWith("image/")
+                      );
+                      const hasImageFile = Array.from(e.clipboardData.files ?? []).some((f) =>
+                        f.type.startsWith("image/")
+                      );
+                      if (hasImageItem || hasImageFile) return;
+                      const text = e.clipboardData.getData("text");
+                      if (text) {
+                        setTimeout(() => handleInstantParse(text), 20);
+                      }
+                    }}
+                    placeholder="Dán tin nhắn đặt chỗ, kéo thả ảnh chụp đặt chỗ vào đây hoặc nhấn Ctrl + V để dán ảnh từ Zalo / hãng..."
+                    className="h-44 w-full resize-y rounded-lg border border-slate-200 bg-slate-50/60 p-3 font-mono text-xs leading-relaxed text-slate-900 placeholder:font-sans placeholder:text-slate-400 focus:border-sky-500 focus:bg-white focus:outline-none focus:ring-2 focus:ring-sky-500/20"
+                  />
+                </div>
 
                 <div className="mt-2.5 flex flex-wrap items-center gap-2">
                   <button
@@ -620,14 +725,9 @@ export function TicketGeneratorWorkspace() {
                     className="hidden"
                     onChange={(e) => {
                       const file = e.target.files?.[0];
+                      e.target.value = "";
                       if (file) {
-                        const url = URL.createObjectURL(file);
-                        setScreenshotPreview((prev) => {
-                          if (prev) URL.revokeObjectURL(prev);
-                          return url;
-                        });
-                        void runAiTicketParse({ text: quickInput, imageFile: file });
-                        e.target.value = "";
+                        handleScreenshotFile(file);
                       }
                     }}
                   />
@@ -639,7 +739,7 @@ export function TicketGeneratorWorkspace() {
                     className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-medium text-slate-700 transition-colors hover:bg-slate-50 disabled:opacity-40 whitespace-nowrap cursor-pointer"
                   >
                     <ImagePlus className="h-3.5 w-3.5" />
-                    Tải ảnh chụp đặt chỗ
+                    {aiLoading ? "Đang quét ảnh..." : "Tải ảnh chụp đặt chỗ"}
                   </button>
                 </div>
 
@@ -649,14 +749,30 @@ export function TicketGeneratorWorkspace() {
                       src={screenshotPreview}
                       alt="Ảnh chụp màn hình đặt chỗ"
                       referrerPolicy="no-referrer"
-                      className="h-12 w-16 rounded border border-slate-200 object-cover"
+                      className="h-12 w-16 shrink-0 rounded border border-slate-200 object-cover"
                     />
-                    <span className="text-xs text-slate-600">
+                    <span
+                      className={`text-xs font-medium ${
+                        aiError
+                          ? "text-red-600"
+                          : aiLoading
+                            ? "text-sky-700"
+                            : "text-emerald-700"
+                      }`}
+                    >
                       {aiLoading
-                        ? "AI đang đọc ảnh chụp màn hình..."
-                        : "Đã trích xuất từ ảnh chụp màn hình."}
+                        ? "AI đang đọc ảnh chụp đặt chỗ và tạo mặt vé..."
+                        : aiError
+                          ? "Không trích xuất được từ ảnh này."
+                          : aiSuccess || "Đã tạo mặt vé từ ảnh chụp màn hình."}
                     </span>
                   </div>
+                )}
+
+                {!screenshotPreview && aiSuccess && !aiError && (
+                  <p className="mt-2 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs font-medium text-emerald-800">
+                    {aiSuccess}
+                  </p>
                 )}
 
                 {aiError && (

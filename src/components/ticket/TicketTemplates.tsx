@@ -31,7 +31,7 @@ function getAirlineDisplayName(data: TicketData): string {
   if (data.airlineCode === "OTHER") {
     return data.customAirlineName.trim() || "Hãng hàng không";
   }
-  return AIRLINES[data.airlineCode].name;
+  return (AIRLINES[data.airlineCode] ?? AIRLINES.OTHER).name;
 }
 
 function AirlineLogoView({
@@ -45,7 +45,7 @@ function AirlineLogoView({
   onDarkHeader?: boolean;
   compact?: boolean;
 }) {
-  const cfg = AIRLINES[data.airlineCode];
+  const cfg = AIRLINES[data.airlineCode] ?? AIRLINES.OTHER;
   const src = cfg.logoPath ? trimmedLogos[cfg.logoPath] || cfg.logoPath : "";
 
   if (!src) {
@@ -139,7 +139,7 @@ export function TicketPreviewCard({
   agency,
   trimmedLogos,
 }: TicketPreviewProps) {
-  const cfg = AIRLINES[data.airlineCode];
+  const cfg = AIRLINES[data.airlineCode] ?? AIRLINES.OTHER;
   const isRoundTrip = data.segments.length >= 2;
   const airlineName = getAirlineDisplayName(data);
   const [qrDataUrl, setQrDataUrl] = useState<string>("");

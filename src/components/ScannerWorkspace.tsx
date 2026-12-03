@@ -39,8 +39,8 @@ interface ScannerWorkspaceProps {
 
 type FilterTab = "all" | "passport" | "cccd" | "review";
 
-const BATCH_SIZE = 3;
-const CONCURRENCY = 2;
+const BATCH_SIZE = 2;
+const CONCURRENCY = 3;
 
 export function ScannerWorkspace({ rows, setRows }: ScannerWorkspaceProps) {
   const [scanMode, setScanMode] = useState<ScanMode>("fast");
@@ -693,7 +693,8 @@ export function ScannerWorkspace({ rows, setRows }: ScannerWorkspaceProps) {
                           />
                           {(row.errorMessage || row.note) && (
                             <div
-                              className={`mt-0.5 px-2 text-[11px] ${
+                              title={row.errorMessage || row.note}
+                              className={`mt-0.5 max-w-[260px] break-words line-clamp-2 px-2 text-[11px] ${
                                 row.errorMessage ? "text-red-600" : "text-amber-700"
                               }`}
                             >
