@@ -1,0 +1,6 @@
+{
+  "name": "CHANGBAY.VN - Trợ lý đặt vé & Quét CCCD / Hộ chiếu",
+  "description": "Công cụ hỗ trợ đại lý vé máy bay: quét hàng loạt CCCD, Hộ chiếu đối chiếu MRZ và chuẩn hóa danh sách hành khách đặt vé.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
