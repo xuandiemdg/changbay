@@ -186,21 +186,21 @@ export function TicketPreviewCard({
         <div className="p-6 space-y-5">
           {/* Header: Airline Logo left + Agency Info right */}
           <div className="flex items-start justify-between gap-6 border-b border-slate-200 pb-4">
-            <div className="flex flex-col gap-1">
+            <div className="flex shrink-0 flex-col gap-1.5">
               <AirlineLogoView data={data} trimmedLogos={trimmedLogos} />
-              <span className="text-[11px] font-medium text-slate-500">
+              <span className="whitespace-nowrap text-[11px] font-medium leading-normal text-slate-500">
                 Xác nhận hành trình &amp; vé điện tử · {airlineName}
               </span>
             </div>
 
-            <div className="text-right leading-snug">
-              <p className="text-xs font-bold uppercase tracking-wide text-slate-900">
+            <div className="flex max-w-[360px] flex-col items-end gap-1 text-right leading-normal">
+              <p className="text-xs font-bold uppercase tracking-wide leading-normal text-slate-900">
                 {agency.agencyName}
               </p>
-              <p className="mt-0.5 text-[11px] text-slate-600">
+              <p className="text-[11px] leading-normal text-slate-600">
                 {agency.agencyAddress}
               </p>
-              <p className="mt-0.5 text-[11px] font-semibold text-slate-800">
+              <p className="whitespace-nowrap text-[11px] font-semibold leading-normal text-slate-800">
                 Hotline / Zalo:{" "}
                 <span className="font-mono tabular-nums" style={{ color: cfg.primaryColor }}>
                   {agency.agencyHotline}
@@ -217,31 +217,35 @@ export function TicketPreviewCard({
               borderColor: cfg.borderColor,
             }}
           >
-            <div>
-              <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-600">
+            <div className="flex shrink-0 flex-col gap-1.5">
+              <p className="whitespace-nowrap text-[11px] font-semibold uppercase tracking-wider leading-none text-slate-600">
                 Mã đặt chỗ (PNR)
               </p>
               <p
-                className="mt-0.5 font-mono text-2xl font-bold tracking-wider tabular-nums"
+                className="whitespace-nowrap font-mono text-2xl font-bold leading-none tracking-wider tabular-nums"
                 style={{ color: cfg.primaryColor }}
               >
                 {data.pnr || "---"}
               </p>
             </div>
 
-            <div className="text-center">
-              <p className="text-[11px] font-medium text-slate-500">Tình trạng</p>
+            <div className="flex shrink-0 flex-col items-center gap-1.5 text-center">
+              <p className="whitespace-nowrap text-[11px] font-medium leading-none text-slate-500">
+                Tình trạng
+              </p>
               <p
-                className="mt-0.5 text-sm font-bold"
+                className="whitespace-nowrap text-sm font-bold leading-snug"
                 style={{ color: cfg.primaryColor }}
               >
                 {data.status || "Đã xác nhận"}
               </p>
             </div>
 
-            <div className="text-right">
-              <p className="text-[11px] font-medium text-slate-500">Xách tay tiêu chuẩn</p>
-              <p className="mt-0.5 font-mono text-xs font-semibold text-slate-800 tabular-nums">
+            <div className="flex shrink-0 flex-col items-end gap-1.5 text-right">
+              <p className="whitespace-nowrap text-[11px] font-medium leading-none text-slate-500">
+                Xách tay tiêu chuẩn
+              </p>
+              <p className="whitespace-nowrap font-mono text-xs font-semibold leading-snug text-slate-800 tabular-nums">
                 {cfg.carryOnKg}/khách
               </p>
             </div>
@@ -452,14 +456,14 @@ export function TicketPreviewCard({
               )}
             </div>
 
-            <div className="text-right">
-              <p className="text-xs font-bold uppercase tracking-wide text-white">
+            <div className="flex max-w-[340px] flex-col items-end gap-1 text-right leading-normal">
+              <p className="text-xs font-bold uppercase tracking-wide leading-normal text-white">
                 {agency.agencyName}
               </p>
-              <p className="mt-0.5 text-[11px] text-white/80">
+              <p className="text-[11px] leading-normal text-white/80">
                 {agency.agencyAddress}
               </p>
-              <p className="mt-0.5 font-mono text-xs font-semibold tabular-nums text-white">
+              <p className="whitespace-nowrap font-mono text-xs font-semibold leading-normal tabular-nums text-white">
                 Hotline / Zalo: {agency.agencyHotline}
               </p>
             </div>
@@ -473,33 +477,33 @@ export function TicketPreviewCard({
           {/* PNR + QR Block */}
           <div className="flex items-center justify-between gap-5 rounded-xl border border-slate-200 bg-slate-50/70 p-4">
             <div className="grid flex-1 grid-cols-3 gap-4">
-              <div>
-                <p className="text-[11px] font-medium uppercase tracking-wider text-slate-500">
+              <div className="flex flex-col gap-1.5">
+                <p className="whitespace-nowrap text-[11px] font-medium uppercase tracking-wider leading-none text-slate-500">
                   Mã đặt chỗ (PNR)
                 </p>
                 <p
-                  className="mt-1 font-mono text-2xl font-bold tracking-widest tabular-nums"
+                  className="whitespace-nowrap font-mono text-2xl font-bold leading-none tracking-widest tabular-nums"
                   style={{ color: cfg.primaryColor }}
                 >
                   {data.pnr || "---"}
                 </p>
               </div>
-              <div>
-                <p className="text-[11px] font-medium uppercase tracking-wider text-slate-500">
+              <div className="flex flex-col gap-1">
+                <p className="whitespace-nowrap text-[11px] font-medium uppercase tracking-wider leading-none text-slate-500">
                   Trạng thái vé
                 </p>
-                <p className="mt-1.5 text-sm font-bold text-slate-900">
+                <p className="whitespace-nowrap text-sm font-bold leading-snug text-slate-900">
                   {data.status || "Đã xác nhận"}
                 </p>
-                <p className="mt-0.5 text-[11px] text-slate-500">
+                <p className="whitespace-nowrap text-[11px] leading-snug text-slate-500">
                   Xách tay {cfg.carryOnKg}/khách
                 </p>
               </div>
-              <div>
-                <p className="text-[11px] font-medium uppercase tracking-wider text-slate-500">
+              <div className="flex flex-col gap-1.5">
+                <p className="whitespace-nowrap text-[11px] font-medium uppercase tracking-wider leading-none text-slate-500">
                   Ngày xuất
                 </p>
-                <p className="mt-1.5 font-mono text-sm font-semibold text-slate-800 tabular-nums">
+                <p className="whitespace-nowrap font-mono text-sm font-semibold leading-snug text-slate-800 tabular-nums">
                   {data.issueDate || "---"}
                 </p>
               </div>
@@ -731,11 +735,11 @@ export function TicketPreviewCard({
         <div className="h-1 w-full rounded-full mb-3" style={{ backgroundColor: cfg.accentColor }} />
         <div className="flex items-center justify-between gap-3">
           <AirlineLogoView data={data} trimmedLogos={trimmedLogos} onDarkHeader compact />
-          <div className="text-right leading-tight">
-            <p className="text-[10px] font-bold uppercase tracking-wide text-white">
+          <div className="flex flex-col items-end gap-1 text-right leading-normal">
+            <p className="text-[10px] font-bold uppercase tracking-wide leading-snug text-white">
               {agency.agencyName}
             </p>
-            <p className="mt-0.5 font-mono text-[11px] font-semibold text-white/95 tabular-nums">
+            <p className="whitespace-nowrap font-mono text-[11px] font-semibold leading-none text-white/95 tabular-nums">
               {agency.agencyHotline}
             </p>
           </div>
@@ -747,20 +751,22 @@ export function TicketPreviewCard({
         className="flex items-center justify-between px-4 py-3 border-b border-slate-100"
         style={{ backgroundColor: cfg.lightBg }}
       >
-        <div>
-          <p className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">
+        <div className="flex flex-col gap-1">
+          <p className="whitespace-nowrap text-[10px] font-semibold uppercase tracking-wider leading-none text-slate-500">
             Mã đặt chỗ (PNR)
           </p>
           <p
-            className="font-mono text-xl font-bold tracking-wider tabular-nums"
+            className="whitespace-nowrap font-mono text-xl font-bold leading-none tracking-wider tabular-nums"
             style={{ color: cfg.primaryColor }}
           >
             {data.pnr || "---"}
           </p>
         </div>
-        <div className="text-right">
-          <p className="text-[10px] font-medium text-slate-500">Trạng thái</p>
-          <p className="text-xs font-bold" style={{ color: cfg.primaryColor }}>
+        <div className="flex flex-col items-end gap-1 text-right">
+          <p className="whitespace-nowrap text-[10px] font-medium leading-none text-slate-500">
+            Trạng thái
+          </p>
+          <p className="whitespace-nowrap text-xs font-bold leading-snug" style={{ color: cfg.primaryColor }}>
             {data.status || "Đã xác nhận"}
           </p>
         </div>

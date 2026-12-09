@@ -384,10 +384,23 @@ export function TicketGeneratorWorkspace() {
     if (!node) return;
     setExportingPng(true);
     try {
+      if (document.fonts?.ready) {
+        await document.fonts.ready;
+      }
+      const targetWidth = templateId === "modern" ? 740 : templateId === "mobile" ? 430 : 720;
+      const targetHeight = Math.ceil(node.scrollHeight);
       const dataUrl = await toPng(node, {
         pixelRatio: 2.5,
+        width: targetWidth,
+        height: targetHeight,
         backgroundColor: "#ffffff",
         cacheBust: true,
+        style: {
+          width: `${targetWidth}px`,
+          minWidth: `${targetWidth}px`,
+          margin: "0",
+          transform: "none",
+        },
       });
       const a = document.createElement("a");
       a.href = dataUrl;
@@ -404,10 +417,23 @@ export function TicketGeneratorWorkspace() {
     const node = document.getElementById("ticket-print-area");
     if (!node) return;
     try {
+      if (document.fonts?.ready) {
+        await document.fonts.ready;
+      }
+      const targetWidth = templateId === "modern" ? 740 : templateId === "mobile" ? 430 : 720;
+      const targetHeight = Math.ceil(node.scrollHeight);
       const blob = await toBlob(node, {
         pixelRatio: 2.5,
+        width: targetWidth,
+        height: targetHeight,
         backgroundColor: "#ffffff",
         cacheBust: true,
+        style: {
+          width: `${targetWidth}px`,
+          minWidth: `${targetWidth}px`,
+          margin: "0",
+          transform: "none",
+        },
       });
       if (!blob) throw new Error("Không tạo được ảnh.");
 
@@ -736,9 +762,9 @@ export function TicketGeneratorWorkspace() {
                     type="button"
                     onClick={() => screenshotInputRef.current?.click()}
                     disabled={aiLoading}
-                    className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-medium text-slate-700 transition-colors hover:bg-slate-50 disabled:opacity-40 whitespace-nowrap cursor-pointer"
+                    className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3.5 py-2 text-xs font-bold text-white shadow-sm transition-colors hover:bg-emerald-700 disabled:opacity-40 whitespace-nowrap cursor-pointer"
                   >
-                    <ImagePlus className="h-3.5 w-3.5" />
+                    <ImagePlus className="h-4 w-4" strokeWidth={2.25} />
                     {aiLoading ? "Đang quét ảnh..." : "Tải ảnh chụp đặt chỗ"}
                   </button>
                 </div>
