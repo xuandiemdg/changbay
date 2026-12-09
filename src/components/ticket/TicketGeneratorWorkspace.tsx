@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
-import { toBlob, toPng } from "html-to-image";
+import { toBlob } from "html-to-image";
 import {
   Building2,
   Check,
@@ -9,9 +9,11 @@ import {
   Plus,
   Printer,
   RotateCcw,
+  Share2,
   SlidersHorizontal,
   Sparkles,
   Trash2,
+  X,
   Zap,
 } from "lucide-react";
 import {
@@ -74,8 +76,21 @@ export function TicketGeneratorWorkspace() {
 
   const [exportingPng, setExportingPng] = useState(false);
   const [copyStatus, setCopyStatus] = useState<"idle" | "copied" | "fallback">("idle");
+  const [iosPhotoModal, setIosPhotoModal] = useState<{
+    url: string;
+    file: File;
+    filename: string;
+  } | null>(null);
 
   const screenshotInputRef = useRef<HTMLInputElement | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (iosPhotoModal?.url) {
+        URL.revokeObjectURL(iosPhotoModal.url);
+      }
+    };
+  }, [iosPhotoModal]);
 
   // Persist agency info automatically
   useEffect(() => {
@@ -379,67 +394,98 @@ export function TicketGeneratorWorkspace() {
     return () => window.removeEventListener("paste", handlePaste);
   }, [subTab, handleScreenshotFile]);
 
-  const handleDownloadPng = async () => {
+  const buildTicketPngBlob = async (): Promise<{ blob: Blob; filename: string } | null> => {
     const node = document.getElementById("ticket-print-area");
-    if (!node) return;
+    if (!node) return null;
+    if (document.fonts?.ready) {
+      await document.fonts.ready;
+    }
+    const targetWidth = templateId === "modern" ? 740 : templateId === "mobile" ? 430 : 720;
+    const targetHeight = Math.ceil(node.scrollHeight);
+    const blob = await toBlob(node, {
+      pixelRatio: 2.5,
+      width: targetWidth,
+      height: targetHeight,
+      backgroundColor: "#ffffff",
+      cacheBust: true,
+      skipFonts: true,
+      style: {
+        width: `${targetWidth}px`,
+        minWidth: `${targetWidth}px`,
+        margin: "0",
+        transform: "none",
+      },
+    });
+    if (!blob) return null;
+    return {
+      blob,
+      filename: `mat-ve-${ticket.pnr || "changbay"}-${templateId}.png`,
+    };
+  };
+
+  const triggerBlobDownload = (blob: Blob, filename: string) => {
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    setTimeout(() => URL.revokeObjectURL(url), 4000);
+  };
+
+  const handleDownloadPng = async () => {
     setExportingPng(true);
     try {
-      if (document.fonts?.ready) {
-        await document.fonts.ready;
+      const result = await buildTicketPngBlob();
+      if (!result) return;
+      const { blob, filename } = result;
+
+      const isIOSDevice =
+        typeof navigator !== "undefined" &&
+        (/iPad|iPhone|iPod/.test(navigator.userAgent) ||
+          (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1));
+
+      if (isIOSDevice) {
+        const file = new File([blob], filename, { type: "image/png" });
+        const canShareFile =
+          typeof navigator.share === "function" &&
+          (!navigator.canShare || navigator.canShare({ files: [file] }));
+
+        if (canShareFile) {
+          try {
+            await navigator.share({
+              files: [file],
+              title: `Mặt vé ${ticket.pnr || "CHANGBAY.VN"}`,
+            });
+            return;
+          } catch (err) {
+            if (err instanceof Error && err.name === "AbortError") {
+              return;
+            }
+            // Fall through to instant Save-to-Photos modal if Safari blocked async share gesture
+          }
+        }
+
+        const previewUrl = URL.createObjectURL(blob);
+        setIosPhotoModal({ url: previewUrl, file, filename });
+        return;
       }
-      const targetWidth = templateId === "modern" ? 740 : templateId === "mobile" ? 430 : 720;
-      const targetHeight = Math.ceil(node.scrollHeight);
-      const dataUrl = await toPng(node, {
-        pixelRatio: 2.5,
-        width: targetWidth,
-        height: targetHeight,
-        backgroundColor: "#ffffff",
-        cacheBust: true,
-        style: {
-          width: `${targetWidth}px`,
-          minWidth: `${targetWidth}px`,
-          margin: "0",
-          transform: "none",
-        },
-      });
-      const a = document.createElement("a");
-      a.href = dataUrl;
-      a.download = `mat-ve-${ticket.pnr || "changbay"}-${templateId}.png`;
-      document.body.appendChild(a);
-      a.click();
-      document.body.removeChild(a);
+
+      triggerBlobDownload(blob, filename);
     } finally {
       setExportingPng(false);
     }
   };
 
   const handleCopyImageForZalo = async () => {
-    const node = document.getElementById("ticket-print-area");
-    if (!node) return;
     try {
-      if (document.fonts?.ready) {
-        await document.fonts.ready;
-      }
-      const targetWidth = templateId === "modern" ? 740 : templateId === "mobile" ? 430 : 720;
-      const targetHeight = Math.ceil(node.scrollHeight);
-      const blob = await toBlob(node, {
-        pixelRatio: 2.5,
-        width: targetWidth,
-        height: targetHeight,
-        backgroundColor: "#ffffff",
-        cacheBust: true,
-        style: {
-          width: `${targetWidth}px`,
-          minWidth: `${targetWidth}px`,
-          margin: "0",
-          transform: "none",
-        },
-      });
-      if (!blob) throw new Error("Không tạo được ảnh.");
+      const result = await buildTicketPngBlob();
+      if (!result) throw new Error("Không tạo được ảnh.");
 
       if (navigator.clipboard && typeof ClipboardItem !== "undefined") {
         await navigator.clipboard.write([
-          new ClipboardItem({ "image/png": blob }),
+          new ClipboardItem({ "image/png": result.blob }),
         ]);
         setCopyStatus("copied");
         setTimeout(() => setCopyStatus("idle"), 2400);
@@ -447,7 +493,7 @@ export function TicketGeneratorWorkspace() {
       }
       throw new Error("Trình duyệt không hỗ trợ copy ảnh trực tiếp.");
     } catch {
-      // Graceful fallback: download PNG automatically
+      // Graceful fallback: open iOS Share Sheet / Save to Photos or download PNG
       await handleDownloadPng();
       setCopyStatus("fallback");
       setTimeout(() => setCopyStatus("idle"), 3000);
@@ -1288,6 +1334,80 @@ export function TicketGeneratorWorkspace() {
           </div>
         </div>
       </div>
+
+      {/* iPhone Save-to-Photos Fallback Modal */}
+      {iosPhotoModal && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/70 p-4 backdrop-blur-xs"
+          onClick={() => setIosPhotoModal(null)}
+        >
+          <div
+            className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-4 shadow-xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+              <div>
+                <h3 className="text-sm font-bold text-slate-900">
+                  Lưu mặt vé vào Bộ sưu tập Ảnh
+                </h3>
+                <p className="mt-0.5 text-xs text-slate-500">
+                  Chạm nút bên dưới chọn &quot;Lưu hình ảnh&quot; hoặc nhấn giữ trực tiếp vào ảnh.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setIosPhotoModal(null)}
+                className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+                aria-label="Đóng"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <div className="mt-3 flex justify-center overflow-hidden rounded-xl border border-slate-200 bg-slate-50 p-2">
+              <img
+                src={iosPhotoModal.url}
+                alt={`Mặt vé ${ticket.pnr || "CHANGBAY.VN"}`}
+                className="max-h-[54vh] w-auto rounded-lg object-contain"
+              />
+            </div>
+
+            <div className="mt-3.5 flex flex-wrap items-center gap-2">
+              {typeof navigator !== "undefined" &&
+                typeof navigator.share === "function" &&
+                (!navigator.canShare ||
+                  navigator.canShare({ files: [iosPhotoModal.file] })) && (
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      try {
+                        await navigator.share({
+                          files: [iosPhotoModal.file],
+                          title: `Mặt vé ${ticket.pnr || "CHANGBAY.VN"}`,
+                        });
+                      } catch {
+                        // User canceled or unsupported
+                      }
+                    }}
+                    className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-emerald-600 px-4 py-2.5 text-xs font-bold text-white shadow-sm hover:bg-emerald-700 cursor-pointer"
+                  >
+                    <Share2 className="h-4 w-4" />
+                    Lưu vào Bộ sưu tập Ảnh / Zalo
+                  </button>
+                )}
+
+              <a
+                href={iosPhotoModal.url}
+                download={iosPhotoModal.filename}
+                className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+              >
+                <Download className="h-3.5 w-3.5" />
+                Tải về Tệp
+              </a>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

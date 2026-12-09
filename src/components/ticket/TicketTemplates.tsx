@@ -193,14 +193,14 @@ export function TicketPreviewCard({
               </span>
             </div>
 
-            <div className="flex max-w-[360px] flex-col items-end gap-1 text-right leading-normal">
-              <p className="text-xs font-bold uppercase tracking-wide leading-normal text-slate-900">
+            <div className="flex min-w-0 flex-1 flex-col items-end gap-1.5 text-right leading-normal">
+              <p className="w-full text-xs font-bold uppercase tracking-wide leading-normal text-slate-900">
                 {agency.agencyName}
               </p>
-              <p className="text-[11px] leading-normal text-slate-600">
+              <p className="w-full text-[11px] leading-normal text-slate-600">
                 {agency.agencyAddress}
               </p>
-              <p className="whitespace-nowrap text-[11px] font-semibold leading-normal text-slate-800">
+              <p className="w-full whitespace-nowrap text-[11px] font-semibold leading-normal text-slate-800">
                 Hotline / Zalo:{" "}
                 <span className="font-mono tabular-nums" style={{ color: cfg.primaryColor }}>
                   {agency.agencyHotline}
@@ -443,27 +443,27 @@ export function TicketPreviewCard({
             background: `linear-gradient(125deg, ${cfg.primaryColor} 0%, #0f172a 140%)`,
           }}
         >
-          <div className="flex items-center justify-between gap-4">
-            <div className="flex items-center gap-3.5">
+          <div className="flex items-center justify-between gap-6">
+            <div className="flex shrink-0 items-center gap-3.5">
               <AirlineLogoView data={data} trimmedLogos={trimmedLogos} onDarkHeader />
               {data.airlineCode === "OTHER" ? null : (
-                <div className="hidden sm:block">
-                  <p className="text-[11px] uppercase tracking-wider text-white/75">
+                <div className="block">
+                  <p className="whitespace-nowrap text-[11px] uppercase tracking-wider leading-normal text-white/75">
                     Vé điện tử &amp; Hành trình
                   </p>
-                  <p className="text-sm font-bold text-white">{airlineName}</p>
+                  <p className="whitespace-nowrap text-sm font-bold leading-normal text-white">{airlineName}</p>
                 </div>
               )}
             </div>
 
-            <div className="flex max-w-[340px] flex-col items-end gap-1 text-right leading-normal">
-              <p className="text-xs font-bold uppercase tracking-wide leading-normal text-white">
+            <div className="flex min-w-0 flex-1 flex-col items-end gap-1.5 text-right leading-normal">
+              <p className="w-full text-xs font-bold uppercase tracking-wide leading-normal text-white">
                 {agency.agencyName}
               </p>
-              <p className="text-[11px] leading-normal text-white/80">
+              <p className="w-full text-[11px] leading-normal text-white/80">
                 {agency.agencyAddress}
               </p>
-              <p className="whitespace-nowrap font-mono text-xs font-semibold leading-normal tabular-nums text-white">
+              <p className="w-full whitespace-nowrap font-mono text-xs font-semibold leading-normal tabular-nums text-white">
                 Hotline / Zalo: {agency.agencyHotline}
               </p>
             </div>
@@ -734,12 +734,14 @@ export function TicketPreviewCard({
       >
         <div className="h-1 w-full rounded-full mb-3" style={{ backgroundColor: cfg.accentColor }} />
         <div className="flex items-center justify-between gap-3">
-          <AirlineLogoView data={data} trimmedLogos={trimmedLogos} onDarkHeader compact />
-          <div className="flex flex-col items-end gap-1 text-right leading-normal">
-            <p className="text-[10px] font-bold uppercase tracking-wide leading-snug text-white">
+          <div className="shrink-0">
+            <AirlineLogoView data={data} trimmedLogos={trimmedLogos} onDarkHeader compact />
+          </div>
+          <div className="flex min-w-0 flex-1 flex-col items-end gap-1 text-right leading-normal">
+            <p className="w-full text-[10px] font-bold uppercase tracking-wide leading-normal text-white">
               {agency.agencyName}
             </p>
-            <p className="whitespace-nowrap font-mono text-[11px] font-semibold leading-none text-white/95 tabular-nums">
+            <p className="w-full whitespace-nowrap font-mono text-[11px] font-semibold leading-normal text-white/95 tabular-nums">
               {agency.agencyHotline}
             </p>
           </div>
