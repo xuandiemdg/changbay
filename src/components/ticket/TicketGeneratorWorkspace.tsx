@@ -93,22 +93,21 @@ export function TicketGeneratorWorkspace() {
     }
   }, [agency]);
 
-  // Pre-trim all airline logos for crisp alignment and fast 2.5x PNG export
+  // Pre-trim airline logos sequentially so mobile Safari stays low-memory
   useEffect(() => {
     let active = true;
-    Promise.all(
-      AIRLINE_LIST.filter((a) => a.logoPath).map(async (a) => {
-        const trimmed = await getTrimmedLogoUrl(a.logoPath);
-        return [a.logoPath, trimmed] as const;
-      })
-    ).then((entries) => {
-      if (!active) return;
-      const map: Record<string, string> = {};
-      for (const [orig, trimmed] of entries) {
-        map[orig] = trimmed;
+    (async () => {
+      for (const airline of AIRLINE_LIST) {
+        if (!active || !airline.logoPath) continue;
+        const trimmed = await getTrimmedLogoUrl(airline.logoPath);
+        if (!active) break;
+        setTrimmedLogos((prev) =>
+          prev[airline.logoPath] === trimmed
+            ? prev
+            : { ...prev, [airline.logoPath]: trimmed }
+        );
       }
-      setTrimmedLogos(map);
-    });
+    })();
     return () => {
       active = false;
     };

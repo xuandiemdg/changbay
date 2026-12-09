@@ -39,24 +39,84 @@ function getAirlineDisplayName(data: TicketData): string {
   return (AIRLINES[data.airlineCode] ?? AIRLINES.OTHER).name;
 }
 
+function imageHasVisiblePixels(img: HTMLImageElement): boolean {
+  try {
+    const w = 32;
+    const h = 32;
+    const probe = document.createElement("canvas");
+    probe.width = w;
+    probe.height = h;
+    const pctx = probe.getContext("2d", { willReadFrequently: true });
+    if (!pctx) return true;
+    pctx.drawImage(img, 0, 0, w, h);
+    const { data } = pctx.getImageData(0, 0, w, h);
+    for (let i = 0; i < data.length; i += 4) {
+      const a = data[i + 3];
+      const r = data[i];
+      const g = data[i + 1];
+      const b = data[i + 2];
+      if (a > 12 && !(r >= 250 && g >= 250 && b >= 250)) {
+        return true;
+      }
+    }
+    return false;
+  } catch {
+    return true;
+  }
+}
+
 async function loadImageElement(src: string): Promise<HTMLImageElement | null> {
   if (!src) return null;
-  return new Promise((resolve) => {
-    const img = new Image();
-    img.crossOrigin = "anonymous";
-    img.onload = async () => {
-      try {
-        if (typeof img.decode === "function") {
-          await img.decode();
-        }
-      } catch {
-        // Ignore decode warnings when onload already succeeded
+
+  const tryLoad = (url: string): Promise<HTMLImageElement | null> =>
+    new Promise((resolve) => {
+      const img = new Image();
+      if (
+        /^https?:\/\//i.test(url) &&
+        typeof window !== "undefined" &&
+        !url.startsWith(window.location.origin)
+      ) {
+        img.crossOrigin = "anonymous";
       }
-      resolve(img);
-    };
-    img.onerror = () => resolve(null);
-    img.src = src;
-  });
+      img.onload = async () => {
+        try {
+          if (typeof img.decode === "function") {
+            await img.decode().catch(() => {});
+          }
+        } catch {
+          // Ignore decode errors when onload fired
+        }
+        resolve(img.naturalWidth > 0 && img.naturalHeight > 0 ? img : null);
+      };
+      img.onerror = () => resolve(null);
+      img.src = url;
+    });
+
+  const direct = await tryLoad(src);
+  if (direct) return direct;
+
+  // Fallback for same-origin paths via fetch -> FileReader Data URL
+  if (!src.startsWith("data:")) {
+    try {
+      const res = await fetch(src, { credentials: "same-origin" });
+      if (res.ok) {
+        const blob = await res.blob();
+        const dataUrl = await new Promise<string>((resolve, reject) => {
+          const reader = new FileReader();
+          reader.onload = () => resolve(String(reader.result || ""));
+          reader.onerror = () => reject(new Error("read failed"));
+          reader.readAsDataURL(blob);
+        });
+        if (dataUrl) {
+          return await tryLoad(dataUrl);
+        }
+      }
+    } catch {
+      // ignore fallback errors
+    }
+  }
+
+  return null;
 }
 
 function wrapText(
@@ -1496,10 +1556,23 @@ export async function renderTicketToPngBlob(
 ): Promise<Blob> {
   const cfg = AIRLINES[data.airlineCode] ?? AIRLINES.OTHER;
   const airlineName = getAirlineDisplayName(data);
-  const logoSrc = cfg.logoPath ? trimmedLogos[cfg.logoPath] || cfg.logoPath : "";
+  const trimmedSrc = cfg.logoPath ? trimmedLogos[cfg.logoPath] || "" : "";
+
+  const loadAirlineLogo = async (): Promise<HTMLImageElement | null> => {
+    if (trimmedSrc) {
+      const trimmedImg = await loadImageElement(trimmedSrc);
+      if (trimmedImg && imageHasVisiblePixels(trimmedImg)) {
+        return trimmedImg;
+      }
+    }
+    if (cfg.logoPath) {
+      return await loadImageElement(cfg.logoPath);
+    }
+    return null;
+  };
 
   const [logoImg, qrImg] = await Promise.all([
-    loadImageElement(logoSrc),
+    loadAirlineLogo(),
     templateId === "modern"
       ? (async () => {
           try {
