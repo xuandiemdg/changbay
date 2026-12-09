@@ -1,5 +1,4 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
-import { toBlob } from "html-to-image";
 import {
   Building2,
   Check,
@@ -37,6 +36,7 @@ import type {
 import { prepareImageForScan } from "../../utils/imageProcessor";
 import { getTrimmedLogoUrl } from "../../utils/logoTrimmer";
 import { stripVietnameseUpper } from "../../utils/passengerNormalizer";
+import { renderTicketToPngBlob } from "../../utils/ticketCanvasRenderer";
 import { parseBookingTextClient } from "../../utils/ticketParser";
 import { TicketPreviewCard } from "./TicketTemplates";
 
@@ -83,14 +83,6 @@ export function TicketGeneratorWorkspace() {
   } | null>(null);
 
   const screenshotInputRef = useRef<HTMLInputElement | null>(null);
-
-  useEffect(() => {
-    return () => {
-      if (iosPhotoModal?.url) {
-        URL.revokeObjectURL(iosPhotoModal.url);
-      }
-    };
-  }, [iosPhotoModal]);
 
   // Persist agency info automatically
   useEffect(() => {
@@ -394,29 +386,22 @@ export function TicketGeneratorWorkspace() {
     return () => window.removeEventListener("paste", handlePaste);
   }, [subTab, handleScreenshotFile]);
 
-  const buildTicketPngBlob = async (): Promise<{ blob: Blob; filename: string } | null> => {
-    const node = document.getElementById("ticket-print-area");
-    if (!node) return null;
-    if (document.fonts?.ready) {
-      await document.fonts.ready;
-    }
-    const targetWidth = templateId === "modern" ? 740 : templateId === "mobile" ? 430 : 720;
-    const targetHeight = Math.ceil(node.scrollHeight);
-    const blob = await toBlob(node, {
-      pixelRatio: 2.5,
-      width: targetWidth,
-      height: targetHeight,
-      backgroundColor: "#ffffff",
-      cacheBust: true,
-      skipFonts: true,
-      style: {
-        width: `${targetWidth}px`,
-        minWidth: `${targetWidth}px`,
-        margin: "0",
-        transform: "none",
-      },
+  const blobToDataUrl = (blob: Blob): Promise<string> =>
+    new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(String(reader.result || ""));
+      reader.onerror = () => reject(new Error("Không đọc được ảnh."));
+      reader.readAsDataURL(blob);
     });
-    if (!blob) return null;
+
+  const buildTicketPngBlob = async (): Promise<{ blob: Blob; filename: string }> => {
+    const blob = await renderTicketToPngBlob(
+      templateId,
+      ticket,
+      agency,
+      trimmedLogos,
+      2.5
+    );
     return {
       blob,
       filename: `mat-ve-${ticket.pnr || "changbay"}-${templateId}.png`,
@@ -437,14 +422,13 @@ export function TicketGeneratorWorkspace() {
   const handleDownloadPng = async () => {
     setExportingPng(true);
     try {
-      const result = await buildTicketPngBlob();
-      if (!result) return;
-      const { blob, filename } = result;
+      const { blob, filename } = await buildTicketPngBlob();
 
       const isIOSDevice =
         typeof navigator !== "undefined" &&
         (/iPad|iPhone|iPod/.test(navigator.userAgent) ||
-          (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1));
+          (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1) ||
+          (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1));
 
       if (isIOSDevice) {
         const file = new File([blob], filename, { type: "image/png" });
@@ -463,12 +447,11 @@ export function TicketGeneratorWorkspace() {
             if (err instanceof Error && err.name === "AbortError") {
               return;
             }
-            // Fall through to instant Save-to-Photos modal if Safari blocked async share gesture
           }
         }
 
-        const previewUrl = URL.createObjectURL(blob);
-        setIosPhotoModal({ url: previewUrl, file, filename });
+        const dataUrl = await blobToDataUrl(blob);
+        setIosPhotoModal({ url: dataUrl, file, filename });
         return;
       }
 
@@ -481,7 +464,6 @@ export function TicketGeneratorWorkspace() {
   const handleCopyImageForZalo = async () => {
     try {
       const result = await buildTicketPngBlob();
-      if (!result) throw new Error("Không tạo được ảnh.");
 
       if (navigator.clipboard && typeof ClipboardItem !== "undefined") {
         await navigator.clipboard.write([
@@ -493,7 +475,6 @@ export function TicketGeneratorWorkspace() {
       }
       throw new Error("Trình duyệt không hỗ trợ copy ảnh trực tiếp.");
     } catch {
-      // Graceful fallback: open iOS Share Sheet / Save to Photos or download PNG
       await handleDownloadPng();
       setCopyStatus("fallback");
       setTimeout(() => setCopyStatus("idle"), 3000);

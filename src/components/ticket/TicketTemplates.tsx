@@ -185,22 +185,22 @@ export function TicketPreviewCard({
 
         <div className="p-6 space-y-5">
           {/* Header: Airline Logo left + Agency Info right */}
-          <div className="flex items-start justify-between gap-6 border-b border-slate-200 pb-4">
-            <div className="flex shrink-0 flex-col gap-1.5">
+          <div className="grid grid-cols-[auto_minmax(0,1fr)] items-start gap-6 border-b border-slate-200 pb-4">
+            <div className="space-y-1.5">
               <AirlineLogoView data={data} trimmedLogos={trimmedLogos} />
-              <span className="whitespace-nowrap text-[11px] font-medium leading-normal text-slate-500">
+              <p className="whitespace-nowrap text-[11px] font-medium leading-normal text-slate-500">
                 Xác nhận hành trình &amp; vé điện tử · {airlineName}
-              </span>
+              </p>
             </div>
 
-            <div className="flex min-w-0 flex-1 flex-col items-end gap-1.5 text-right leading-normal">
-              <p className="w-full text-xs font-bold uppercase tracking-wide leading-normal text-slate-900">
+            <div className="min-w-0 space-y-1 text-right leading-normal">
+              <p className="text-xs font-bold uppercase tracking-wide leading-normal text-slate-900">
                 {agency.agencyName}
               </p>
-              <p className="w-full text-[11px] leading-normal text-slate-600">
+              <p className="text-[11px] leading-normal text-slate-600">
                 {agency.agencyAddress}
               </p>
-              <p className="w-full whitespace-nowrap text-[11px] font-semibold leading-normal text-slate-800">
+              <p className="whitespace-nowrap text-[11px] font-semibold leading-normal text-slate-800">
                 Hotline / Zalo:{" "}
                 <span className="font-mono tabular-nums" style={{ color: cfg.primaryColor }}>
                   {agency.agencyHotline}
@@ -443,8 +443,8 @@ export function TicketPreviewCard({
             background: `linear-gradient(125deg, ${cfg.primaryColor} 0%, #0f172a 140%)`,
           }}
         >
-          <div className="flex items-center justify-between gap-6">
-            <div className="flex shrink-0 items-center gap-3.5">
+          <div className="grid grid-cols-[auto_minmax(0,1fr)] items-center gap-6">
+            <div className="flex items-center gap-3.5">
               <AirlineLogoView data={data} trimmedLogos={trimmedLogos} onDarkHeader />
               {data.airlineCode === "OTHER" ? null : (
                 <div className="block">
@@ -456,14 +456,14 @@ export function TicketPreviewCard({
               )}
             </div>
 
-            <div className="flex min-w-0 flex-1 flex-col items-end gap-1.5 text-right leading-normal">
-              <p className="w-full text-xs font-bold uppercase tracking-wide leading-normal text-white">
+            <div className="min-w-0 space-y-1 text-right leading-normal">
+              <p className="text-xs font-bold uppercase tracking-wide leading-normal text-white">
                 {agency.agencyName}
               </p>
-              <p className="w-full text-[11px] leading-normal text-white/80">
+              <p className="text-[11px] leading-normal text-white/80">
                 {agency.agencyAddress}
               </p>
-              <p className="w-full whitespace-nowrap font-mono text-xs font-semibold leading-normal tabular-nums text-white">
+              <p className="whitespace-nowrap font-mono text-xs font-semibold leading-normal tabular-nums text-white">
                 Hotline / Zalo: {agency.agencyHotline}
               </p>
             </div>
@@ -733,15 +733,15 @@ export function TicketPreviewCard({
         style={{ backgroundColor: cfg.primaryColor }}
       >
         <div className="h-1 w-full rounded-full mb-3" style={{ backgroundColor: cfg.accentColor }} />
-        <div className="flex items-center justify-between gap-3">
-          <div className="shrink-0">
+        <div className="grid grid-cols-[auto_minmax(0,1fr)] items-center gap-3">
+          <div>
             <AirlineLogoView data={data} trimmedLogos={trimmedLogos} onDarkHeader compact />
           </div>
-          <div className="flex min-w-0 flex-1 flex-col items-end gap-1 text-right leading-normal">
-            <p className="w-full text-[10px] font-bold uppercase tracking-wide leading-normal text-white">
+          <div className="min-w-0 space-y-1 text-right leading-normal">
+            <p className="text-[10px] font-bold uppercase tracking-wide leading-normal text-white">
               {agency.agencyName}
             </p>
-            <p className="w-full whitespace-nowrap font-mono text-[11px] font-semibold leading-normal text-white/95 tabular-nums">
+            <p className="whitespace-nowrap font-mono text-[11px] font-semibold leading-normal text-white/95 tabular-nums">
               {agency.agencyHotline}
             </p>
           </div>
