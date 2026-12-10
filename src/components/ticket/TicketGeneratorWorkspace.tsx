@@ -83,6 +83,7 @@ export function TicketGeneratorWorkspace() {
   } | null>(null);
 
   const screenshotInputRef = useRef<HTMLInputElement | null>(null);
+  const lastScreenshotFileRef = useRef<File | null>(null);
 
   // Persist agency info automatically
   useEffect(() => {
@@ -176,34 +177,55 @@ export function TicketGeneratorWorkspace() {
           mimeType = prepared.mimeType;
         }
 
-        const res = await fetch("/api/ticket/parse", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            text: opts.imageFile ? "" : (opts.text ?? ""),
-            imageBase64,
-            mimeType,
-          }),
+        const payloadBody = JSON.stringify({
+          text: opts.imageFile ? "" : (opts.text ?? ""),
+          imageBase64,
+          mimeType,
         });
 
-        const rawBody = await res.text();
+        let res: Response | null = null;
+        let rawBody = "";
         let data: Record<string, unknown> = {};
-        try {
-          data = rawBody ? (JSON.parse(rawBody) as Record<string, unknown>) : {};
-        } catch {
-          throw new Error(
-            res.ok
-              ? "Phản hồi từ máy chủ không đúng định dạng."
-              : `Lỗi máy chủ (${res.status}). Vui lòng thử lại.`
-          );
+
+        for (let attempt = 1; attempt <= 2; attempt++) {
+          res = await fetch("/api/ticket/parse", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: payloadBody,
+          });
+          rawBody = await res.text();
+          try {
+            data = rawBody ? (JSON.parse(rawBody) as Record<string, unknown>) : {};
+          } catch {
+            data = {};
+          }
+
+          if (res.ok) break;
+          if ((res.status === 503 || res.status === 504 || res.status === 429) && attempt === 1) {
+            await new Promise((resolve) => setTimeout(resolve, 1200));
+            continue;
+          }
+          break;
+        }
+
+        if (!res) {
+          throw new Error("Không thể kết nối tới máy chủ.");
+        }
+
+        if (!rawBody && !res.ok) {
+          throw new Error(`Lỗi máy chủ (${res.status}). Vui lòng thử lại.`);
         }
 
         if (!res.ok) {
           throw new Error(
             typeof data?.error === "string" && data.error
               ? data.error
-              : `Lỗi máy chủ (${res.status})`
+              : `Lỗi máy chủ (${res.status}). Vui lòng thử lại.`
           );
+        }
+
+        if (!data || typeof data.ticket !== "object") {
+          throw new Error("Phản hồi từ máy chủ không đúng định dạng.");
         }
 
         const parsed = data.ticket as {
@@ -343,6 +365,7 @@ export function TicketGeneratorWorkspace() {
         setAiError("Vui lòng chọn tệp hình ảnh (PNG, JPG, WebP...).");
         return;
       }
+      lastScreenshotFileRef.current = file;
       const url = URL.createObjectURL(file);
       setScreenshotPreview((prev) => {
         if (prev) URL.revokeObjectURL(prev);
@@ -796,28 +819,44 @@ export function TicketGeneratorWorkspace() {
                 </div>
 
                 {screenshotPreview && (
-                  <div className="mt-3 flex items-center gap-3 rounded-lg border border-slate-200 bg-slate-50 p-2">
-                    <img
-                      src={screenshotPreview}
-                      alt="Ảnh chụp màn hình đặt chỗ"
-                      referrerPolicy="no-referrer"
-                      className="h-12 w-16 shrink-0 rounded border border-slate-200 object-cover"
-                    />
-                    <span
-                      className={`text-xs font-medium ${
-                        aiError
-                          ? "text-red-600"
-                          : aiLoading
-                            ? "text-sky-700"
-                            : "text-emerald-700"
-                      }`}
-                    >
-                      {aiLoading
-                        ? "AI đang đọc ảnh chụp đặt chỗ và tạo mặt vé..."
-                        : aiError
-                          ? "Không trích xuất được từ ảnh này."
-                          : aiSuccess || "Đã tạo mặt vé từ ảnh chụp màn hình."}
-                    </span>
+                  <div className="mt-3 flex items-center justify-between gap-3 rounded-lg border border-slate-200 bg-slate-50 p-2">
+                    <div className="flex min-w-0 items-center gap-3">
+                      <img
+                        src={screenshotPreview}
+                        alt="Ảnh chụp màn hình đặt chỗ"
+                        referrerPolicy="no-referrer"
+                        className="h-12 w-16 shrink-0 rounded border border-slate-200 object-cover"
+                      />
+                      <span
+                        className={`text-xs font-medium ${
+                          aiError
+                            ? "text-red-600"
+                            : aiLoading
+                              ? "text-sky-700"
+                              : "text-emerald-700"
+                        }`}
+                      >
+                        {aiLoading
+                          ? "AI đang đọc ảnh chụp đặt chỗ và tạo mặt vé..."
+                          : aiError
+                            ? "Không trích xuất được từ ảnh này."
+                            : aiSuccess || "Đã tạo mặt vé từ ảnh chụp màn hình."}
+                      </span>
+                    </div>
+                    {aiError && !aiLoading && lastScreenshotFileRef.current && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (lastScreenshotFileRef.current) {
+                            void runAiTicketParse({ imageFile: lastScreenshotFileRef.current });
+                          }
+                        }}
+                        className="inline-flex shrink-0 items-center gap-1 rounded-md border border-red-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-red-700 hover:bg-red-50 cursor-pointer whitespace-nowrap"
+                      >
+                        <RotateCcw className="h-3 w-3" />
+                        Quét lại
+                      </button>
+                    )}
                   </div>
                 )}
 

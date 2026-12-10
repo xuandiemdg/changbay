@@ -32,7 +32,7 @@ const ai = new GoogleGenAI({
   },
 });
 
-const MODEL_CHAIN = ["gemini-4-hydrogen", "gemini-3.1-flash-lite"] as const;
+const MODEL_CHAIN = ["gemini-4-hydrogen", "gemini-3.5-flash-lite"] as const;
 const QUOTA_COOLDOWN_MS = 15 * 60 * 1000;
 const exhaustedModels = new Map<string, number>();
 
@@ -58,6 +58,7 @@ function getErrorStatus(err: unknown): number | undefined {
   const msg = String(e.message ?? "");
   if (msg.includes("429") || msg.includes("RESOURCE_EXHAUSTED")) return 429;
   if (msg.includes("503") || msg.includes("UNAVAILABLE")) return 503;
+  if (msg.includes("404") || msg.includes("NOT_FOUND")) return 404;
   if (msg.includes("403") || msg.includes("PERMISSION_DENIED")) return 403;
   if (msg.includes("400") || msg.includes("API_KEY_INVALID")) return 400;
   return undefined;
@@ -131,7 +132,7 @@ async function callGeminiWithFallback(
   }
 
   const orderedChain: readonly string[] = preferFastModel
-    ? ["gemini-3.1-flash-lite", "gemini-4-hydrogen"]
+    ? ["gemini-3.5-flash-lite", "gemini-4-hydrogen"]
     : MODEL_CHAIN;
 
   let availableModels = orderedChain.filter((m) => !isModelExhausted(m));
@@ -146,7 +147,7 @@ async function callGeminiWithFallback(
   for (let mIdx = 0; mIdx < availableModels.length; mIdx++) {
     const model = availableModels[mIdx];
     const hasFallbackModel = mIdx < availableModels.length - 1;
-    const maxAttempts = 2;
+    const maxAttempts = hasFallbackModel ? 1 : 3;
     for (let attempt = 1; attempt <= maxAttempts; attempt++) {
       try {
         const res = await withTimeout(
@@ -159,9 +160,15 @@ async function callGeminiWithFallback(
         lastError = err;
         const status = getErrorStatus(err);
         const msg = String((err as { message?: unknown })?.message ?? "");
+        console.warn(`[Gemini] model=${model} attempt=${attempt} status=${status ?? "unknown"} msg=${msg.slice(0, 120)}`);
 
         if (status === 400 || status === 403) {
           throw err;
+        }
+
+        if (status === 404) {
+          // Model unavailable on this key/endpoint; fail over immediately
+          break;
         }
 
         if (status === 429) {
@@ -170,7 +177,7 @@ async function callGeminiWithFallback(
             break;
           }
           if (attempt < maxAttempts) {
-            await delay(650 * attempt);
+            await delay(800 * attempt + Math.floor(Math.random() * 250));
             continue;
           }
           markModelExhausted(model);
@@ -178,8 +185,11 @@ async function callGeminiWithFallback(
         }
 
         if (msg.includes("Timeout")) {
-          // Do not burn another full timeout on the same stalled model; fail over immediately
           if (hasFallbackModel) break;
+          if (attempt < maxAttempts) {
+            await delay(600 * attempt);
+            continue;
+          }
           throw err;
         }
 
@@ -191,7 +201,7 @@ async function callGeminiWithFallback(
             break;
           }
           if (attempt < maxAttempts) {
-            await delay(700 * attempt);
+            await delay(900 * attempt + Math.floor(Math.random() * 300));
             continue;
           }
         }
@@ -493,10 +503,10 @@ async function startServer() {
         });
       }
 
-      const timeoutMs = mode === "detailed" ? 28000 : 22000;
+      const timeoutMs = mode === "detailed" ? 30000 : 24000;
       const response = await callGeminiWithFallback(
         (model) => {
-          const isLite = model === "gemini-3.1-flash-lite";
+          const isLite = model === "gemini-3.5-flash-lite";
           return {
             model,
             contents: { parts },
@@ -678,10 +688,10 @@ QUY TẮC:
           : "Hãy đọc ảnh chụp màn hình xác nhận đặt chỗ / vé máy bay này và trích xuất đầy đủ thông tin mặt vé.",
       });
 
-      const timeoutMs = imageBase64 ? 22000 : 18000;
+      const timeoutMs = imageBase64 ? 30000 : 22000;
       const response = await callGeminiWithFallback(
         (model) => {
-          const isLite = model === "gemini-3.1-flash-lite";
+          const isLite = model === "gemini-3.5-flash-lite";
           return {
             model,
             contents: { parts },
